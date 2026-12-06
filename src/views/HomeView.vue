@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
-import { pool, recordGrade, state, stats, todayCount } from '../core/store'
+import { activeBook, activePool, recordGrade, state, stats, todayCount } from '../core/store'
 import { pickQueue } from '../core/queue'
 import type { Grade, Word } from '../core/types'
+
+const emit = defineEmits<{ (e: 'open-books'): void }>()
 
 const queue = ref<Word[]>([])
 const idx = ref(0)
@@ -29,7 +31,7 @@ function persist() {
 function restore(): boolean {
   const s = state.session.home
   if (!s || !s.queue?.length) return false
-  const map = new Map(pool.value.map((w) => [w.id, w]))
+  const map = new Map(activePool.value.map((w) => [w.id, w]))
   const q = s.queue.map((id) => map.get(id)).filter((w): w is Word => !!w)
   if (!q.length) return false
   queue.value = q
@@ -39,7 +41,7 @@ function restore(): boolean {
 }
 
 function reload(extra = 0) {
-  queue.value = pickQueue(pool.value, 60, state.newPerDay + extra)
+  queue.value = pickQueue(activePool.value, 60, state.newPerDay + extra)
   idx.value = 0
   rollSide()
   persist()
@@ -51,6 +53,12 @@ onMounted(() => {
 })
 
 watch([idx, side], persist)
+
+// 换单词书 -> 重新抽词
+watch(
+  () => state.bookId,
+  () => reload()
+)
 
 function onGrade(r: Grade) {
   if (!current.value) return
@@ -67,6 +75,14 @@ function onGrade(r: Grade) {
       <span>待复习 {{ stats.dueToday }} · 已学 {{ stats.learned }}</span>
     </div>
     <div class="bar"><i :style="{ width: pct + '%' }" /></div>
+
+    <div class="book-row">
+      <button class="book-chip" type="button" @click="emit('open-books')">
+        <span class="book-name">{{ activeBook.name }}</span>
+        <span class="book-count">{{ activePool.length }} 词</span>
+        <span class="book-arrow">▾</span>
+      </button>
+    </div>
   </div>
 
   <div class="stage">
@@ -77,7 +93,7 @@ function onGrade(r: Grade) {
     </div>
 
     <div v-else class="empty">
-      <b>今天的卡片刷完了</b>
+      <b>这本书刷完了</b>
       达标线是 {{ state.goal }} 个，已达 {{ todayCount }} 个<br />
       想继续练就再来一组新词
       <div style="margin-top: 16px">

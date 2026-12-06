@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { dateKey, shiftDate } from './rank'
 import { DAY, grade as srsGrade, isDue, priority } from './srs'
 import { getTheme } from '../themes/themes'
+import { DEFAULT_BOOK, bookWords, getBook } from './books'
 import type { Grade, RankDay, SrsState, Word } from './types'
 import { CET_WORDS } from '../data/words'
 
@@ -9,6 +10,8 @@ const KEY = 'englishl:state:v2'
 
 interface Persisted {
   themeId: string
+  /** 当前单词书 */
+  bookId: string
   srs: Record<string, SrsState>
   own: Word[]
   wrong: Record<string, { count: number; last: number }>
@@ -34,6 +37,7 @@ interface Persisted {
 function defaults(): Persisted {
   return {
     themeId: 'minecraft',
+    bookId: DEFAULT_BOOK,
     srs: {},
     own: [],
     wrong: {},
@@ -114,14 +118,25 @@ export const pool = computed<Word[]>(() => {
   return out
 })
 
+/** 当前单词书 */
+export const activeBook = computed(() => getBook(state.bookId))
+
+/** 当前单词书对应的词表（高频书按语料词频取前 N） */
+export const activePool = computed<Word[]>(() => bookWords(activeBook.value, pool.value))
+
+/** 切换单词书：清掉首页会话，下一次进入重新抽词 */
+export function setBook(id: string) {
+  if (state.bookId === id) return
+  state.bookId = id
+  state.session.home = null
+}
+
 export const wordIndex = computed(() => {
   const m = new Map<string, Word>()
   for (const w of pool.value) m.set(w.id, w)
   for (const w of state.own) m.set(w.id, w)
   return m
 })
-
-/** 应用一个增量补丁：added 新增 / updated 覆盖 / removed 删除 */
 export function applyUpdate(patch: {
   version?: number
   added?: Word[]

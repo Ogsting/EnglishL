@@ -7,6 +7,8 @@ export interface Word {
   pos?: string
   cn: string
   tag: WordTag
+  /** 语料词频排名（COCA frq / BNC），数字越小越常见；0 表示未知 */
+  f?: number
 }
 
 export interface SrsState {

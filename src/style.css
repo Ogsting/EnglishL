@@ -157,6 +157,93 @@ body {
   padding: 6px 2px 10px;
 }
 
+/* ---------------- 单词书选择器 ---------------- */
+.book-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 10px;
+}
+
+.book-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--nav) 80%, transparent);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+.book-chip:active {
+  transform: scale(0.97);
+}
+
+.book-chip .book-count {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+.book-chip .book-arrow {
+  font-size: 10px;
+  color: var(--sub);
+}
+
+/* 单词书列表项 */
+.book-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border-radius: calc(var(--radius) * 0.7);
+  border: 1px solid var(--border);
+  background: var(--card);
+  cursor: pointer;
+}
+
+.book-item.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+
+.book-item .meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.book-item .meta b {
+  display: block;
+  font-size: 14px;
+  color: var(--card-ink);
+}
+
+.book-item .meta small {
+  color: var(--card-sub);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.book-item .book-num {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rules code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
 .view-title {
   display: flex;
   align-items: baseline;

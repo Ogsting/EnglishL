@@ -6,6 +6,7 @@ import TabBar from './components/TabBar.vue'
 import RankBadge from './components/RankBadge.vue'
 import ThemeSheet from './components/ThemeSheet.vue'
 import RankSheet from './components/RankSheet.vue'
+import WordBookSheet from './components/WordBookSheet.vue'
 import HomeView from './views/HomeView.vue'
 import OwnView from './views/OwnView.vue'
 import WrongView from './views/WrongView.vue'
@@ -26,6 +27,7 @@ const initial = TABS.find((t) => location.hash === `#${t}`) ?? 'home'
 const tab = ref<(typeof TABS)[number]>(initial)
 const showTheme = ref(false)
 const showRank = ref(false)
+const showBooks = ref(false)
 
 const SUBTITLE: Record<string, string> = {
   home: '四六级单词卡',
@@ -42,10 +44,11 @@ const currentView = computed(() => VIEWS[tab.value])
  * 打开时压一条历史记录，返回键（或浏览器后退）触发 popstate 就关掉弹层，
  * 而不是直接退出 App。UI 上的关闭按钮同样走 history.back()。
  */
-function openSheet(kind: 'theme' | 'rank') {
-  if (showTheme.value || showRank.value) return
+function openSheet(kind: 'theme' | 'rank' | 'books') {
+  if (showTheme.value || showRank.value || showBooks.value) return
   if (kind === 'theme') showTheme.value = true
-  else showRank.value = true
+  else if (kind === 'rank') showRank.value = true
+  else showBooks.value = true
   history.pushState({ sheet: kind }, '')
 }
 
@@ -53,6 +56,7 @@ function closeSheet() {
   // 先无条件关掉，再尽量把历史记录清理掉（不依赖 popstate 是否触发）
   showTheme.value = false
   showRank.value = false
+  showBooks.value = false
   if (history.state?.sheet) history.back()
 }
 
@@ -73,9 +77,10 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
     showTheme.value = false
     showRank.value = false
+    showBooks.value = false
   })
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && (showTheme.value || showRank.value)) closeSheet()
+    if (e.key === 'Escape' && (showTheme.value || showRank.value || showBooks.value)) closeSheet()
   })
 }
 
@@ -87,9 +92,10 @@ if (typeof window !== 'undefined') {
  */
 if (Capacitor.isNativePlatform()) {
   CapApp.addListener('backButton', () => {
-    if (showTheme.value || showRank.value) {
+    if (showTheme.value || showRank.value || showBooks.value) {
       showTheme.value = false
       showRank.value = false
+      showBooks.value = false
       return
     }
     if (tab.value !== 'home') {
@@ -176,7 +182,7 @@ function decorStyle(d: (typeof decor.value)[number]) {
 
     <main class="screen" :class="['screen-' + tab, { 'has-bg': !!screenStyle.backgroundImage }]" :style="screenStyle">
       <KeepAlive>
-        <component :is="currentView" />
+        <component :is="currentView" @open-books="openSheet('books')" />
       </KeepAlive>
     </main>
 
@@ -184,6 +190,7 @@ function decorStyle(d: (typeof decor.value)[number]) {
 
     <ThemeSheet v-if="showTheme" @close="closeSheet" />
     <RankSheet v-if="showRank" @close="closeSheet" />
+    <WordBookSheet v-if="showBooks" @close="closeSheet" />
 
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>

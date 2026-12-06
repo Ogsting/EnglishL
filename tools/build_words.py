@@ -71,6 +71,19 @@ def norm_cn(translations) -> str:
     return merged[:60]
 
 
+def freq_rank(item) -> int:
+    """词频排名：优先用 COCA 的 frq，其次 BNC；0 表示没有排名（当作最冷门）"""
+    for key in ("frq", "bnc"):
+        v = item.get(key)
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            continue
+        if n > 0:
+            return n
+    return 0
+
+
 def load(name, tag, rows, seen):
     path = os.path.join(RES, name)
     if not os.path.exists(path):
@@ -93,6 +106,7 @@ def load(name, tag, rows, seen):
                 "pos": norm_pos(item.get("pos")),
                 "cn": cn,
                 "tag": tag,
+                "f": freq_rank(item),
             }
         )
         seen.add(w.lower())
