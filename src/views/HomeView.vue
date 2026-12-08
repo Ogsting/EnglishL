@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
 import { activeBook, activePool, recordGrade, state, stats, todayCount } from '../core/store'
 import { pickQueue } from '../core/queue'
-import { GRADUATED_STAGE } from '../core/srs'
 import type { Grade, Word } from '../core/types'
 
 const emit = defineEmits<{ (e: 'open-books'): void }>()
@@ -11,6 +10,8 @@ const emit = defineEmits<{ (e: 'open-books'): void }>()
 const queue = ref<Word[]>([])
 const idx = ref(0)
 const side = ref<'en' | 'zh'>('en')
+/** 本批已补考次数（只统计答错的） */
+const requeued = ref(0)
 
 const current = computed(() => queue.value[idx.value] ?? null)
 const pct = computed(() => Math.min(100, Math.round((todayCount.value / state.goal) * 100)))
@@ -49,6 +50,7 @@ function restore(): boolean {
 function reload(extra = 0) {
   queue.value = pickQueue(activePool.value, 60, { extraNew: extra })
   idx.value = 0
+  requeued.value = 0
   rollSide()
   persist()
 }
@@ -71,11 +73,11 @@ function onGrade(r: Grade) {
   if (!w) return
   recordGrade(w.id, r)
 
-  // 学习阶段（1 分钟 / 10 分钟）的词，在本轮里再考一次：
-  // 插到后面第 4~6 张，模拟艾宾浩斯曲线开头的重复
-  const s = state.srs[w.id]
-  if (s && (s.stage ?? 0) < GRADUATED_STAGE) {
-    const pos = Math.min(queue.value.length, idx.value + 1 + 4 + Math.floor(Math.random() * 3))
+  // 本轮内只在「答错」时补考一次，插到后面第 8 张左右；每批最多补 6 次。
+  // 答对不再插入 —— 学习阶段靠下一批到期自然回来，避免整批被重复词灌满。
+  if (r === 'unknown' && requeued.value < 6) {
+    requeued.value += 1
+    const pos = Math.min(queue.value.length, idx.value + 1 + 8)
     queue.value.splice(pos, 0, w)
   }
 

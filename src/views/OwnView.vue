@@ -3,7 +3,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
 import { addOwnWord, recordGrade, removeOwnWord, state } from '../core/store'
 import { pickQueue } from '../core/queue'
-import { GRADUATED_STAGE } from '../core/srs'
 import type { Grade, Word } from '../core/types'
 
 const mode = ref<'list' | 'practice'>('list')
@@ -13,6 +12,8 @@ const cn = ref('')
 const queue = ref<Word[]>([])
 const idx = ref(0)
 const side = ref<'en' | 'zh'>('en')
+/** 本批已补考次数（只统计答错的） */
+const requeued = ref(0)
 
 const current = computed(() => queue.value[idx.value] ?? null)
 
@@ -54,6 +55,7 @@ function startPractice() {
   // 自建词全部进入本轮（不受每日新词上限限制），复习历史照样记在各自词条上
   queue.value = pickQueue(state.own, 60, { ignoreCaps: true })
   idx.value = 0
+  requeued.value = 0
   rollSide()
   mode.value = 'practice'
   persist()
@@ -64,10 +66,10 @@ function onGrade(r: Grade) {
   if (!w) return
   recordGrade(w.id, r)
 
-  // 学习阶段的词在本轮里再考一次（同首页）
-  const s = state.srs[w.id]
-  if (s && (s.stage ?? 0) < GRADUATED_STAGE) {
-    const pos = Math.min(queue.value.length, idx.value + 1 + 4 + Math.floor(Math.random() * 3))
+  // 只在答错时补考一次（同首页）
+  if (r === 'unknown' && requeued.value < 6) {
+    requeued.value += 1
+    const pos = Math.min(queue.value.length, idx.value + 1 + 8)
     queue.value.splice(pos, 0, w)
   }
 
