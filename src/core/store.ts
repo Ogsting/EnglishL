@@ -71,6 +71,12 @@ function load(): Persisted {
       }
     }
 
+    // 迁移：单词书功能上线前的老用户没有 bookId，且进度是全量词库的。
+    // 直接给默认的「四级高频」会让他们已到期的大量词消失，所以老数据一律落到「全部」。
+    if (parsed.bookId === undefined && parsed.srs && Object.keys(parsed.srs).length > 0) {
+      parsed.bookId = 'all'
+    }
+
     return {
       ...base,
       ...parsed,
