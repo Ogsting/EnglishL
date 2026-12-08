@@ -60,6 +60,17 @@ function load(): Persisted {
     if (!raw) return defaults()
     const parsed = JSON.parse(raw) as Partial<Persisted>
     const base = defaults()
+
+    // 迁移：老数据没有 stage 字段。间隔 >= 1 天的视为已毕业，其余从学习阶段重来
+    if (parsed.srs) {
+      for (const key of Object.keys(parsed.srs)) {
+        const s = parsed.srs[key]
+        if (s && typeof s.stage !== 'number') {
+          s.stage = (s.interval ?? 0) >= DAY ? 3 : 0
+        }
+      }
+    }
+
     return {
       ...base,
       ...parsed,
@@ -254,12 +265,16 @@ export function recordGrade(wordId: string, result: Grade) {
     const prev = state.wrong[wordId]?.count ?? 0
     state.wrong[wordId] = { count: prev + 1, last: Date.now() }
   } else if (result === 'know') {
-    const day = state.rank.days[today()]
-    if (day) {
-      day.count += 1
-      if (day.count >= state.goal && !day.settled) {
-        state.rank.coals += 1
-        day.settled = true
+    // 学习阶段（1min / 10min / 1天）的重复不算达标，毕业或复习才算
+    const graduated = (s.stage ?? 0) >= 3
+    if (graduated) {
+      const day = state.rank.days[today()]
+      if (day) {
+        day.count += 1
+        if (day.count >= state.goal && !day.settled) {
+          state.rank.coals += 1
+          day.settled = true
+        }
       }
     }
   }

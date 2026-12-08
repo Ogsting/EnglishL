@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
 import { activeBook, activePool, recordGrade, state, stats, todayCount } from '../core/store'
 import { pickQueue } from '../core/queue'
+import { GRADUATED_STAGE } from '../core/srs'
 import type { Grade, Word } from '../core/types'
 
 const emit = defineEmits<{ (e: 'open-books'): void }>()
@@ -46,7 +47,7 @@ function restore(): boolean {
 }
 
 function reload(extra = 0) {
-  queue.value = pickQueue(activePool.value, 50, { extraNew: extra })
+  queue.value = pickQueue(activePool.value, 60, { extraNew: extra })
   idx.value = 0
   rollSide()
   persist()
@@ -66,8 +67,18 @@ watch(
 )
 
 function onGrade(r: Grade) {
-  if (!current.value) return
-  recordGrade(current.value.id, r)
+  const w = current.value
+  if (!w) return
+  recordGrade(w.id, r)
+
+  // 学习阶段（1 分钟 / 10 分钟）的词，在本轮里再考一次：
+  // 插到后面第 4~6 张，模拟艾宾浩斯曲线开头的重复
+  const s = state.srs[w.id]
+  if (s && (s.stage ?? 0) < GRADUATED_STAGE) {
+    const pos = Math.min(queue.value.length, idx.value + 1 + 4 + Math.floor(Math.random() * 3))
+    queue.value.splice(pos, 0, w)
+  }
+
   idx.value += 1
   rollSide()
 }

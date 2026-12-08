@@ -3,27 +3,47 @@ import type { Grade, SrsState } from './types'
 export const MINUTE = 60 * 1000
 export const DAY = 24 * 60 * MINUTE
 
-/** 答错后的最短间隔 */
-const LAPSE_MIN = 10 * MINUTE
 /** 间隔封顶：半年 */
 const MAX_INTERVAL = 180 * DAY
 /** 每次答对，错误次数衰减多少 */
-const MISTAKE_DECAY = 0.25
+const MISTAKE_DECAY = 0.5
 /** 模糊档的间隔倍率：比答对保守，比答错宽松 */
 const FUZZY_FACTOR = 1.2
+/** 错误次数对排序权重的影响上限（避免错词永远霸榜） */
+const MISTAKE_WEIGHT_CAP = 4
+
+/**
+ * 学习阶段的步长（stage 1 / 2 / 3）：
+ *   1 分钟 → 10 分钟 → 1 天，走完这三步才算「毕业」，之后进入正常的 ×ease 间隔循环。
+ * 对应艾宾浩斯曲线开头那几个点，而不是一上来就跳到 1 天。
+ */
+const LEARN_STEPS = [1 * MINUTE, 10 * MINUTE, DAY]
+/** 毕业所需 stage */
+export const GRADUATED_STAGE = 3
 
 export function initSrs(id: string, now = Date.now()): SrsState {
-  return { id, ease: 2.5, interval: 0, due: now, mistakes: 0, seen: 0, last: undefined }
+  return {
+    id,
+    ease: 2.5,
+    interval: 0,
+    due: now,
+    mistakes: 0,
+    seen: 0,
+    stage: 0,
+    last: undefined
+  }
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 /**
- * 三档艾宾浩斯：
+ * 三档评分的间隔变化：
  *
- * - 认识（左滑）：间隔 × 难度系数，首次 1 天；ease +0.05；**累计错误数 -0.25**
- * - 模糊（长按）：间隔 × 1.2，首次 1 天；ease -0.05；错误数不变
- * - 不认识（右滑）：间隔 × 0.3（最少 10 分钟）；ease -0.15；错误数 +1
+ * - 认识：学习阶段按 1min → 10min → 1天 推进；毕业后 interval × ease
+ * - 模糊：学习阶段退回 10 分钟；毕业后 interval × 1.2
+ * - 不认识：打回学习阶段第 0 步，1 分钟后再来
+ *
+ * 每次「认识」把累计错误数衰减 0.5，练熟后排序权重自然回落。
  */
 export function grade(
   state: SrsState | undefined,
@@ -32,35 +52,47 @@ export function grade(
   now = Date.now()
 ): SrsState {
   const s: SrsState = { ...(state ?? initSrs(id, now)) }
+  if (typeof s.stage !== 'number') s.stage = 0
+
   s.seen += 1
   s.last = now
-
   const base = s.interval || 0
 
   if (result === 'unknown') {
     s.mistakes += 1
     s.ease = clamp(s.ease - 0.15, 1.3, 3)
-    // 答错就快速重来：×0.3，但最多不超过 1 天
-    s.interval = Math.max(LAPSE_MIN, Math.min(Math.round(base * 0.3), DAY))
+    s.stage = 0
+    // 打回学习阶段：1 分钟后再见
+    s.interval = LEARN_STEPS[0]
   } else if (result === 'fuzzy') {
     s.ease = clamp(s.ease - 0.05, 1.3, 3)
-    s.interval = base <= 0 ? DAY : Math.min(Math.round(base * FUZZY_FACTOR), MAX_INTERVAL)
+    if (s.stage < GRADUATED_STAGE) {
+      s.interval = LEARN_STEPS[1] // 学习中：退到 10 分钟
+    } else {
+      s.interval = Math.min(Math.round(base * FUZZY_FACTOR), MAX_INTERVAL)
+    }
   } else {
-    // know：答对时把之前的错误记录衰减掉，避免错词永久霸榜
+    // know
     s.mistakes = Math.max(0, s.mistakes - MISTAKE_DECAY)
     s.ease = clamp(s.ease + 0.05, 1.3, 3)
-    s.interval = base <= 0 ? DAY : Math.min(Math.round(base * s.ease), MAX_INTERVAL)
+
+    if (s.stage < GRADUATED_STAGE) {
+      s.stage += 1
+      s.interval = LEARN_STEPS[Math.min(s.stage, LEARN_STEPS.length) - 1]
+    } else {
+      s.interval = Math.min(Math.round(Math.max(base, DAY) * s.ease), MAX_INTERVAL)
+    }
   }
 
   s.due = now + s.interval
   return s
 }
 
-/** 排序权重：逾期越久、错得越多，越靠前 */
+/** 排序权重：逾期越久、错得越多，越靠前（错误次数影响封顶，不会无限放大） */
 export function priority(s: SrsState | undefined, now = Date.now()): number {
   if (!s) return 0
   const overdue = Math.max(0, now - s.due) / DAY
-  return overdue + s.mistakes * 3
+  return overdue + Math.min(s.mistakes ?? 0, MISTAKE_WEIGHT_CAP) * 1.5
 }
 
 export function isDue(s: SrsState | undefined, now = Date.now()): boolean {

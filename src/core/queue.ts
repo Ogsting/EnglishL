@@ -24,6 +24,8 @@ const NEW_HIGH = 30
 const NEW_LOW = 12
 /** 到期词达到这个数量时，新词降到最低 */
 const FULL_LOAD = 40
+/** 补位词只取这么多天内到期的 */
+const AHEAD_WINDOW = 3 * 24 * 60 * 60 * 1000
 
 function shuffle<T>(arr: T[]): T[] {
   const a = arr.slice()
@@ -49,9 +51,9 @@ export interface QueueOptions {
 
 /**
  * @param source 候选词（首页传当前单词书，单词本传自建词）
- * @param limit  这一批最多几张，默认 50
+ * @param limit  这一批最多几张，默认 60
  */
-export function pickQueue(source: Word[], limit = 50, opts: QueueOptions = {}): Word[] {
+export function pickQueue(source: Word[], limit = 60, opts: QueueOptions = {}): Word[] {
   const now = Date.now()
 
   const due: Word[] = []
@@ -65,7 +67,8 @@ export function pickQueue(source: Word[], limit = 50, opts: QueueOptions = {}): 
       continue
     }
     if (s.due <= now) due.push(w)
-    else ahead.push(w)
+    // 补位只考虑「3 天内会到期」的，太远的提前刷没有意义
+    else if (s.due - now <= AHEAD_WINDOW) ahead.push(w)
   }
 
   // ① 先按「到期总数」定新词数量，再把剩下的位置分给到期词

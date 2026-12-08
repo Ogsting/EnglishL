@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
 import { addOwnWord, recordGrade, removeOwnWord, state } from '../core/store'
 import { pickQueue } from '../core/queue'
+import { GRADUATED_STAGE } from '../core/srs'
 import type { Grade, Word } from '../core/types'
 
 const mode = ref<'list' | 'practice'>('list')
@@ -59,8 +60,17 @@ function startPractice() {
 }
 
 function onGrade(r: Grade) {
-  if (!current.value) return
-  recordGrade(current.value.id, r)
+  const w = current.value
+  if (!w) return
+  recordGrade(w.id, r)
+
+  // 学习阶段的词在本轮里再考一次（同首页）
+  const s = state.srs[w.id]
+  if (s && (s.stage ?? 0) < GRADUATED_STAGE) {
+    const pos = Math.min(queue.value.length, idx.value + 1 + 4 + Math.floor(Math.random() * 3))
+    queue.value.splice(pos, 0, w)
+  }
+
   idx.value += 1
   rollSide()
 }

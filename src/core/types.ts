@@ -21,6 +21,8 @@ export interface SrsState {
   due: number
   /** 累计错误次数（答对会衰减，见 srs.ts） */
   mistakes: number
+  /** 学习阶段 0~3：0 新词，1=1min，2=10min，3=已毕业进入正常间隔 */
+  stage?: number
   seen: number
   last?: number
 }
