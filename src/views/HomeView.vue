@@ -14,6 +14,11 @@ const side = ref<'en' | 'zh'>('en')
 const current = computed(() => queue.value[idx.value] ?? null)
 const pct = computed(() => Math.min(100, Math.round((todayCount.value / state.goal) * 100)))
 
+/** 当前单词书里还有多少没学过的新词 */
+const freshLeft = computed(
+  () => activePool.value.filter((w) => !state.srs[w.id] || state.srs[w.id].seen === 0).length
+)
+
 function rollSide() {
   side.value = Math.random() < 0.5 ? 'en' : 'zh'
 }
@@ -93,12 +98,25 @@ function onGrade(r: Grade) {
     </div>
 
     <div v-else class="empty">
-      <b>这本书刷完了</b>
-      达标线是 {{ state.goal }} 个，已达 {{ todayCount }} 个<br />
-      想继续练就再来一组新词
-      <div style="margin-top: 16px">
-        <button class="btn" type="button" @click="reload(10)">再来 10 个新词</button>
-      </div>
+      <template v-if="freshLeft > 0">
+        <b>这一组学完了</b>
+        还剩 {{ freshLeft }} 个新词可以学<br />
+        今天已认识 {{ todayCount }} / {{ state.goal }} 个
+        <div style="margin-top: 16px">
+          <button class="btn" type="button" @click="reload(10)">继续学 10 个新词</button>
+        </div>
+        <div style="margin-top: 8px; font-size: 12px; opacity: 0.65">
+          没有每日上限，想学多少就点多少次
+        </div>
+      </template>
+      <template v-else>
+        <b>这本书都学过了</b>
+        可以换一本单词书，或者等复习到期再来<br />
+        今天已认识 {{ todayCount }} 个
+        <div style="margin-top: 16px">
+          <button class="btn" type="button" @click="emit('open-books')">换个单词书</button>
+        </div>
+      </template>
     </div>
   </div>
 

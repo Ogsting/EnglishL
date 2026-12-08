@@ -10,16 +10,16 @@ import type { Word } from './types'
  * 2. 新词：数量随到期词多少动态调整 —— 到期多就少给，到期少就多给
  * 3. 提前复习（未到期）：只补空缺，最多 8 个，且必须是「最快到期」的
  *
- * 新词公式：ideal = clamp(round(24 × (1 - min(1, due/40))), 4, 24)
+ * 新词公式：ideal = round(24 × (1 - min(1, due/40)))
  *   due=0  -> 24 张新词
  *   due=10 -> 18
  *   due=20 -> 12
  *   due=40+-> 4
- * 另外受「每日新词硬上限」约束（DAILY_NEW_CAP），避免某天狂刷导致后面欠债爆炸。
+ *
+ * 这个数字只是「默认节奏」，不是天花板：
+ * 用户点「再来 10 个」时会在此基础上叠加，想学多少学多少，不设硬上限。
  */
 
-/** 一天最多学多少新词（硬天花板） */
-const DAILY_NEW_CAP = 30
 /** 到期词达到这个数量时，新词降到最低 */
 const FULL_LOAD = 40
 /** 完全不忙时给多少新词 */
@@ -57,8 +57,6 @@ export interface QueueOptions {
  */
 export function pickQueue(source: Word[], limit = 60, opts: QueueOptions = {}): Word[] {
   const now = Date.now()
-  const today = new Date()
-  const todayKey = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`
 
   const due: { w: Word; score: number }[] = []
   const ahead: { w: Word; dueAt: number }[] = []
@@ -78,15 +76,13 @@ export function pickQueue(source: Word[], limit = 60, opts: QueueOptions = {}): 
   due.sort((a, b) => b.score - a.score || Math.random() - 0.5)
   const dueWords = due.slice(0, limit).map((x) => x.w)
 
-  // ② 新词：动态数量（到期多就少给），再受每日硬上限约束
-  const stayedToday = state.newSeenDate === todayKey ? state.newSeen : 0
-  const dailyLeft = Math.max(0, DAILY_NEW_CAP - stayedToday)
+  // ② 新词：动态数量（到期多就少给）；不设每日硬上限，用户加码就叠加
   let newTake: number
   if (opts.ignoreCaps) {
     newTake = fresh.length
   } else {
     const ideal = newTargetFor(dueWords.length) + (opts.extraNew ?? 0)
-    newTake = Math.min(ideal, dailyLeft, fresh.length)
+    newTake = Math.min(ideal, fresh.length)
   }
   const freshPick = shuffle(fresh).slice(0, Math.max(0, newTake))
 
