@@ -1,25 +1,51 @@
 import type { Grade, SrsState } from './types'
 
 export const MINUTE = 60 * 1000
-export const DAY = 24 * 60 * MINUTE
+export const HOUR = 60 * MINUTE
+export const DAY = 24 * HOUR
 
-/** 间隔封顶：半年 */
-const MAX_INTERVAL = 180 * DAY
 /** 每次答对，错误次数衰减多少 */
 const MISTAKE_DECAY = 0.5
-/** 模糊档的间隔倍率：比答对保守，比答错宽松 */
-const FUZZY_FACTOR = 1.2
-/** 错误次数对排序权重的影响上限（避免错词永远霸榜） */
+/** 错误次数对排序权重的影响上限 */
 const MISTAKE_WEIGHT_CAP = 4
+/** 阶段上限（STEPS 长度 - 1） */
+const MAX_STAGE = 12
 
 /**
- * 学习阶段的步长（stage 1 / 2 / 3）：
- *   1 分钟 → 10 分钟 → 1 天，走完这三步才算「毕业」，之后进入正常的 ×ease 间隔循环。
- * 对应艾宾浩斯曲线开头那几个点，而不是一上来就跳到 1 天。
+ * 经典艾宾浩斯复习阶梯（由遗忘曲线推导的常见排期）：
+ *
+ *   stage 0 = 新词（未学）
+ *   1 → 5 分钟
+ *   2 → 30 分钟
+ *   3 → 12 小时
+ *   4 → 1 天      ← 到这里算「毕业」，进入正常复习
+ *   5 → 2 天
+ *   6 → 4 天
+ *   7 → 7 天
+ *   8 → 15 天
+ *   9 → 30 天
+ *  10 → 60 天
+ *  11 → 120 天
+ *  12 → 180 天（封顶）
  */
-const LEARN_STEPS = [1 * MINUTE, 10 * MINUTE, DAY]
-/** 毕业所需 stage */
-export const GRADUATED_STAGE = 3
+const STEPS = [
+  0,
+  5 * MINUTE,
+  30 * MINUTE,
+  12 * HOUR,
+  DAY,
+  2 * DAY,
+  4 * DAY,
+  7 * DAY,
+  15 * DAY,
+  30 * DAY,
+  60 * DAY,
+  120 * DAY,
+  180 * DAY
+]
+
+/** 到这个 stage 算毕业（1 天） */
+export const GRADUATED_STAGE = 4
 
 export function initSrs(id: string, now = Date.now()): SrsState {
   return {
@@ -35,15 +61,16 @@ export function initSrs(id: string, now = Date.now()): SrsState {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const stepOf = (stage: number) => STEPS[Math.min(Math.max(stage, 0), MAX_STAGE)]
 
 /**
- * 三档评分的间隔变化：
+ * 三档评分：
  *
- * - 认识：学习阶段按 1min → 10min → 1天 推进；毕业后 interval × ease
- * - 模糊：学习阶段退回 10 分钟；毕业后 interval × 1.2
- * - 不认识：打回学习阶段第 0 步，1 分钟后再来
+ * - 认识：沿阶梯前进一级（5min → 30min → 12h → 1d → 2d → 4d → …）
+ * - 模糊：学习阶段停在 30 分钟；已毕业则退回一级
+ * - 不认识：学习阶段打回 5 分钟；已毕业退到 30 分钟（relearning）
  *
- * 每次「认识」把累计错误数衰减 0.5，练熟后排序权重自然回落。
+ * 答对时累计错误数衰减 0.5；ease 仅作记录与调参用，间隔由阶梯决定。
  */
 export function grade(
   state: SrsState | undefined,
@@ -53,51 +80,42 @@ export function grade(
 ): SrsState {
   const s: SrsState = { ...(state ?? initSrs(id, now)) }
   if (typeof s.stage !== 'number') s.stage = 0
-
   s.seen += 1
   s.last = now
-  const base = s.interval || 0
+
+  const graduated = s.stage >= GRADUATED_STAGE
 
   if (result === 'unknown') {
     s.mistakes += 1
     s.ease = clamp(s.ease - 0.15, 1.3, 3)
-
-    // 分两档（Anki 的 lapse / relearning）：
-    // - 还在学习阶段的新词：打回 1 分钟，立刻重来
-    // - 已毕业的老词：回到 10 分钟巩固，不必从零开始
-    const wasGraduated = s.stage >= GRADUATED_STAGE
-    if (wasGraduated) {
-      s.stage = GRADUATED_STAGE - 1 // 2 -> relearning（10 分钟档）
-      s.interval = LEARN_STEPS[1]
+    if (graduated) {
+      // 熟词失手：退到 relearning 的 30 分钟，不从零开始
+      s.stage = 2
     } else {
       s.stage = 0
-      s.interval = LEARN_STEPS[0]
     }
+    s.interval = stepOf(s.stage === 2 ? 2 : 1)
   } else if (result === 'fuzzy') {
     s.ease = clamp(s.ease - 0.05, 1.3, 3)
-    if (s.stage < GRADUATED_STAGE) {
-      s.interval = LEARN_STEPS[1] // 学习中：退到 10 分钟
+    if (graduated) {
+      s.stage = Math.max(GRADUATED_STAGE, s.stage - 1)
+      s.interval = stepOf(s.stage)
     } else {
-      s.interval = Math.min(Math.round(base * FUZZY_FACTOR), MAX_INTERVAL)
+      s.interval = stepOf(2) // 30 分钟
     }
   } else {
     // know
     s.mistakes = Math.max(0, s.mistakes - MISTAKE_DECAY)
     s.ease = clamp(s.ease + 0.05, 1.3, 3)
-
-    if (s.stage < GRADUATED_STAGE) {
-      s.stage += 1
-      s.interval = LEARN_STEPS[Math.min(s.stage, LEARN_STEPS.length) - 1]
-    } else {
-      s.interval = Math.min(Math.round(Math.max(base, DAY) * s.ease), MAX_INTERVAL)
-    }
+    s.stage = Math.min(s.stage + 1, MAX_STAGE)
+    s.interval = stepOf(s.stage)
   }
 
   s.due = now + s.interval
   return s
 }
 
-/** 排序权重：逾期越久、错得越多，越靠前（错误次数影响封顶，不会无限放大） */
+/** 排序权重：逾期越久、错得越多，越靠前（错误次数影响封顶） */
 export function priority(s: SrsState | undefined, now = Date.now()): number {
   if (!s) return 0
   const overdue = Math.max(0, now - s.due) / DAY
@@ -110,7 +128,7 @@ export function isDue(s: SrsState | undefined, now = Date.now()): boolean {
 
 /** 给界面用的「下次复习」描述 */
 export function describeInterval(ms: number): string {
-  if (ms < 60 * MINUTE) return `${Math.max(1, Math.round(ms / MINUTE))} 分钟`
-  if (ms < DAY) return `${Math.round(ms / (60 * MINUTE))} 小时`
+  if (ms < HOUR) return `${Math.max(1, Math.round(ms / MINUTE))} 分钟`
+  if (ms < DAY) return `${Math.round(ms / HOUR)} 小时`
   return `${Math.round(ms / DAY)} 天`
 }

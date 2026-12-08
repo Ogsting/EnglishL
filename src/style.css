@@ -236,6 +236,18 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.book-item .book-progress {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.book-item .book-progress small {
+  font-size: 11px;
+  color: var(--card-sub);
+}
+
 .rules code {
   font-family: ui-monospace, monospace;
   font-size: 0.92em;

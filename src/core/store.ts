@@ -1,6 +1,6 @@
 import { computed, reactive, watch } from 'vue'
 import { dateKey, shiftDate } from './rank'
-import { DAY, grade as srsGrade, isDue, priority } from './srs'
+import { DAY, GRADUATED_STAGE, grade as srsGrade, isDue, priority } from './srs'
 import { getTheme } from '../themes/themes'
 import { DEFAULT_BOOK, bookWords, getBook } from './books'
 import type { Grade, RankDay, SrsState, Word } from './types'
@@ -61,12 +61,13 @@ function load(): Persisted {
     const parsed = JSON.parse(raw) as Partial<Persisted>
     const base = defaults()
 
-    // 迁移：老数据没有 stage 字段。间隔 >= 1 天的视为已毕业，其余从学习阶段重来
+    // 迁移：老数据没有 stage 字段。间隔 >= 1 天的视为已毕业（新阶梯的 stage 4），
+    // 其余从学习阶段第一步重来
     if (parsed.srs) {
       for (const key of Object.keys(parsed.srs)) {
         const s = parsed.srs[key]
         if (s && typeof s.stage !== 'number') {
-          s.stage = (s.interval ?? 0) >= DAY ? 3 : 0
+          s.stage = (s.interval ?? 0) >= DAY ? GRADUATED_STAGE : 0
         }
       }
     }
@@ -271,8 +272,8 @@ export function recordGrade(wordId: string, result: Grade) {
     const prev = state.wrong[wordId]?.count ?? 0
     state.wrong[wordId] = { count: prev + 1, last: Date.now() }
   } else if (result === 'know') {
-    // 学习阶段（1min / 10min / 1天）的重复不算达标，毕业或复习才算
-    const graduated = (s.stage ?? 0) >= 3
+    // 学习阶段（5min / 30min / 12h）的重复不算达标，毕业（1 天）之后才算
+    const graduated = (s.stage ?? 0) >= GRADUATED_STAGE
     if (graduated) {
       const day = state.rank.days[today()]
       if (day) {
@@ -296,15 +297,23 @@ export function deleteWrong(id: string) {
 /* ------------------------------------------------------------------ */
 
 export const stats = computed(() => {
+  // 统计只算「当前单词书」里的词 —— 换书时已学/待复习会跟着变
   let dueToday = 0
   let learned = 0
   const now = Date.now()
-  for (const id of Object.keys(state.srs)) {
-    const s = state.srs[id]
-    if (s.seen > 0) learned++
+  for (const w of activePool.value) {
+    const s = state.srs[w.id]
+    if (!s || s.seen === 0) continue
+    learned++
     if (s.due <= now) dueToday++
   }
-  return { dueToday, learned, total: pool.value.length, own: state.own.length, wrong: Object.keys(state.wrong).length }
+  return {
+    dueToday,
+    learned,
+    total: activePool.value.length,
+    own: state.own.length,
+    wrong: Object.keys(state.wrong).length
+  }
 })
 
 export { DAY }

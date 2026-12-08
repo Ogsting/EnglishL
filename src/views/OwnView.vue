@@ -12,8 +12,6 @@ const cn = ref('')
 const queue = ref<Word[]>([])
 const idx = ref(0)
 const side = ref<'en' | 'zh'>('en')
-/** 本批已补考次数（只统计答错的） */
-const requeued = ref(0)
 
 const current = computed(() => queue.value[idx.value] ?? null)
 
@@ -55,24 +53,16 @@ function startPractice() {
   // 自建词全部进入本轮（不受每日新词上限限制），复习历史照样记在各自词条上
   queue.value = pickQueue(state.own, 60, { ignoreCaps: true })
   idx.value = 0
-  requeued.value = 0
   rollSide()
   mode.value = 'practice'
   persist()
 }
 
+/** 只记录记忆状态，不插牌；到期后由下一轮自然带出 */
 function onGrade(r: Grade) {
   const w = current.value
   if (!w) return
   recordGrade(w.id, r)
-
-  // 只在答错时补考一次（同首页）
-  if (r === 'unknown' && requeued.value < 6) {
-    requeued.value += 1
-    const pos = Math.min(queue.value.length, idx.value + 1 + 8)
-    queue.value.splice(pos, 0, w)
-  }
-
   idx.value += 1
   rollSide()
 }

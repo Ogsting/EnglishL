@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import SwipeCard from '../components/SwipeCard.vue'
 import { activeBook, activePool, recordGrade, state, stats, todayCount } from '../core/store'
 import { pickQueue } from '../core/queue'
@@ -10,8 +10,8 @@ const emit = defineEmits<{ (e: 'open-books'): void }>()
 const queue = ref<Word[]>([])
 const idx = ref(0)
 const side = ref<'en' | 'zh'>('en')
-/** 本批已补考次数（只统计答错的） */
-const requeued = ref(0)
+/** 用来让「到期数」随时间自动刷新（每 30 秒） */
+const tick = ref(Date.now())
 
 const current = computed(() => queue.value[idx.value] ?? null)
 const pct = computed(() => Math.min(100, Math.round((todayCount.value / state.goal) * 100)))
@@ -20,6 +20,16 @@ const pct = computed(() => Math.min(100, Math.round((todayCount.value / state.go
 const freshLeft = computed(
   () => activePool.value.filter((w) => !state.srs[w.id] || state.srs[w.id].seen === 0).length
 )
+
+/** 此刻已经到期、可以复习的词数（答题期间会随时间增长） */
+const dueNow = computed(() => {
+  const now = tick.value
+  void now // 依赖 tick 触发重算
+  return activePool.value.filter((w) => {
+    const s = state.srs[w.id]
+    return !!s && s.seen > 0 && s.due <= now
+  }).length
+})
 
 function rollSide() {
   side.value = Math.random() < 0.5 ? 'en' : 'zh'
@@ -47,18 +57,22 @@ function restore(): boolean {
   return true
 }
 
-function reload(extra = 0) {
-  queue.value = pickQueue(activePool.value, 60, { extraNew: extra })
+function reload() {
+  queue.value = pickQueue(activePool.value, 60)
   idx.value = 0
-  requeued.value = 0
+  tick.value = Date.now()
   rollSide()
   persist()
 }
 
+let tickTimer: number | undefined
 onMounted(() => {
-  // 有上次的进度就接着看，不重新抽词
   if (!restore()) reload()
+  tickTimer = window.setInterval(() => {
+    tick.value = Date.now()
+  }, 30000)
 })
+onBeforeUnmount(() => window.clearInterval(tickTimer))
 
 watch([idx, side], persist)
 
@@ -68,19 +82,14 @@ watch(
   () => reload()
 )
 
+/**
+ * 答题结算：只记录记忆状态，不往队列里插牌。
+ * 答错的词会在 5 分钟 / 30 分钟后到期，等下一组时自然出现。
+ */
 function onGrade(r: Grade) {
   const w = current.value
   if (!w) return
   recordGrade(w.id, r)
-
-  // 本轮内只在「答错」时补考一次，插到后面第 8 张左右；每批最多补 6 次。
-  // 答对不再插入 —— 学习阶段靠下一批到期自然回来，避免整批被重复词灌满。
-  if (r === 'unknown' && requeued.value < 6) {
-    requeued.value += 1
-    const pos = Math.min(queue.value.length, idx.value + 1 + 8)
-    queue.value.splice(pos, 0, w)
-  }
-
   idx.value += 1
   rollSide()
 }
@@ -111,25 +120,17 @@ function onGrade(r: Grade) {
     </div>
 
     <div v-else class="empty">
-      <template v-if="freshLeft > 0">
-        <b>这一组学完了</b>
-        还剩 {{ freshLeft }} 个新词可以学<br />
-        今天已认识 {{ todayCount }} / {{ state.goal }} 个
-        <div style="margin-top: 16px">
-          <button class="btn" type="button" @click="reload(10)">继续学 10 个新词</button>
-        </div>
-        <div style="margin-top: 8px; font-size: 12px; opacity: 0.65">
-          没有每日上限，想学多少就点多少次
-        </div>
-      </template>
-      <template v-else>
-        <b>这本书都学过了</b>
-        可以换一本单词书，或者等复习到期再来<br />
-        今天已认识 {{ todayCount }} 个
-        <div style="margin-top: 16px">
-          <button class="btn" type="button" @click="emit('open-books')">换个单词书</button>
-        </div>
-      </template>
+      <b>这一组学完了</b>
+      已有 <b>{{ dueNow }}</b> 个词到期可复习 · 还剩 {{ freshLeft }} 个新词<br />
+      今天已认识 {{ todayCount }} / {{ state.goal }} 个
+      <div style="margin-top: 16px">
+        <button class="btn" type="button" @click="reload()">
+          {{ dueNow > 0 ? `继续复习 ${dueNow} 个到期词` : '再学一组' }}
+        </button>
+      </div>
+      <div style="margin-top: 8px; font-size: 12px; opacity: 0.65">
+        {{ dueNow > 0 ? '答错的词会在 5 / 30 分钟后陆续到期' : '没有每日上限，想学多少就点多少次' }}
+      </div>
     </div>
   </div>
 
