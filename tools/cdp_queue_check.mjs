@@ -87,5 +87,6 @@ async function scenario(name, dueCount, aheadCount) {
 
 await scenario('few-due', 5, 50)
 await scenario('many-due', 40, 15)
+await scenario('huge-due', 70, 10)
 
 ws.close()

@@ -72,18 +72,21 @@ export function pickQueue(source: Word[], limit = 60, opts: QueueOptions = {}): 
     else ahead.push({ w, dueAt: s.due })
   }
 
-  // ① 到期词：优先级高的先来；同分随机
-  due.sort((a, b) => b.score - a.score || Math.random() - 0.5)
-  const dueWords = due.slice(0, limit).map((x) => x.w)
-
-  // ② 新词：动态数量（到期多就少给）；不设每日硬上限，用户加码就叠加
+  // ① 先根据「到期总数」定新词数量，再给到期词分配名额
+  //    —— 先切到期词会让 due >= 60 时把新词挤没，所以顺序反过来
+  const dueCount = due.length
   let newTake: number
   if (opts.ignoreCaps) {
     newTake = fresh.length
   } else {
-    const ideal = newTargetFor(dueWords.length) + (opts.extraNew ?? 0)
-    newTake = Math.min(ideal, fresh.length)
+    newTake = Math.min(newTargetFor(dueCount) + (opts.extraNew ?? 0), fresh.length)
   }
+
+  // ② 到期词：优先级高的先来；同分随机。给新词留出位置
+  due.sort((a, b) => b.score - a.score || Math.random() - 0.5)
+  const dueCap = Math.max(0, limit - newTake)
+  const dueWords = due.slice(0, dueCap).map((x) => x.w)
+
   const freshPick = shuffle(fresh).slice(0, Math.max(0, newTake))
 
   // ③ 提前复习：只用来补空缺，最多 8 张，取最快到期的
