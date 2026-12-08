@@ -41,7 +41,7 @@ function restore(): boolean {
 }
 
 function reload(extra = 0) {
-  queue.value = pickQueue(activePool.value, 60, state.newPerDay + extra)
+  queue.value = pickQueue(activePool.value, 60, { extraNew: extra })
   idx.value = 0
   rollSide()
   persist()

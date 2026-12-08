@@ -50,8 +50,8 @@ function restore(): boolean {
 }
 
 function startPractice() {
-  // 自建词全部进入本轮（newQuota 给足），复习历史照样记在各自词条上
-  queue.value = pickQueue(state.own, 60, 999)
+  // 自建词全部进入本轮（不受每日新词上限限制），复习历史照样记在各自词条上
+  queue.value = pickQueue(state.own, 60, { ignoreCaps: true })
   idx.value = 0
   rollSide()
   mode.value = 'practice'
