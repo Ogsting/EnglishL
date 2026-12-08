@@ -61,9 +61,18 @@ export function grade(
   if (result === 'unknown') {
     s.mistakes += 1
     s.ease = clamp(s.ease - 0.15, 1.3, 3)
-    s.stage = 0
-    // 打回学习阶段：1 分钟后再见
-    s.interval = LEARN_STEPS[0]
+
+    // 分两档（Anki 的 lapse / relearning）：
+    // - 还在学习阶段的新词：打回 1 分钟，立刻重来
+    // - 已毕业的老词：回到 10 分钟巩固，不必从零开始
+    const wasGraduated = s.stage >= GRADUATED_STAGE
+    if (wasGraduated) {
+      s.stage = GRADUATED_STAGE - 1 // 2 -> relearning（10 分钟档）
+      s.interval = LEARN_STEPS[1]
+    } else {
+      s.stage = 0
+      s.interval = LEARN_STEPS[0]
+    }
   } else if (result === 'fuzzy') {
     s.ease = clamp(s.ease - 0.05, 1.3, 3)
     if (s.stage < GRADUATED_STAGE) {

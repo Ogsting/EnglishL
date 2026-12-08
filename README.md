@@ -167,26 +167,37 @@ interface SrsState {
   interval: number  // 当前间隔（毫秒）
   due: number       // 下次到期时间戳
   mistakes: number  // 累计错误次数（答对会衰减）
+  stage: number     // 学习阶段 0~3：0 新词 / 1=1min / 2=10min / 3 已毕业
   seen: number
   last?: number
 }
 ```
 
-三档评分对应的间隔变化：
+**学习阶段**（对应艾宾浩斯曲线开头最陡的那一段）：
+
+```
+新词答对 1 次 → 1 分钟
+再答对        → 10 分钟
+再答对        → 1 天（毕业，进入正常间隔）
+毕业后        → × ease 递增，封顶 180 天
+```
+
+学习阶段的词会在**本轮队列内**重新插入（第 4~6 张之后），当天就能完成 1 分钟 / 10 分钟的重复。
+
+**答错分两档**（Anki 的 lapse / relearning 思路）：
+
+| 词的状态 | 答错后 |
+| --- | --- |
+| 还在学习阶段的新词 | **1 分钟**（立刻重来） |
+| 已毕业的熟词 | **10 分钟**（重新巩固，不从零开始） |
 
 ```ts
-// 认识：间隔 × 难度系数，首次 1 天，封顶 180 天
-s.interval = base <= 0 ? DAY : Math.min(Math.round(base * s.ease), 180 * DAY)
-s.ease = clamp(s.ease + 0.05, 1.3, 3)
-s.mistakes = Math.max(0, s.mistakes - 0.25)   // 关键：练熟后错误权重回落
-
-// 模糊：只推进 1.2 倍
-s.interval = base <= 0 ? DAY : Math.min(Math.round(base * 1.2), 180 * DAY)
-
-// 不认识：间隔 ×0.3，最多 1 天，最少 10 分钟
-s.interval = Math.max(10 * MINUTE, Math.min(Math.round(base * 0.3), DAY))
-s.mistakes += 1
+// 认识：学习中走 1min → 10min → 1天；毕业后 × ease
+// 模糊：学习中退到 10 分钟；毕业后 × 1.2
+// 不认识：新词 1 分钟 / 熟词 10 分钟；ease -0.15；mistakes +1
+// 每次认识：mistakes - 0.5（练熟后排序权重自然回落）
 ```
+
 
 连续答对时的间隔序列：`1 天 → 2.6 → 6.9 → 18 → 46 → 118 → 180（封顶）`。
 
